@@ -97,5 +97,6 @@ namespace Hexhaven.Core
         public static readonly ResourceBag Path = ResourceBag.Of(1, 1, 0, 0, 0);
         public static readonly ResourceBag Outpost = ResourceBag.Of(1, 1, 1, 1, 0);
         public static readonly ResourceBag Keep = ResourceBag.Of(0, 0, 0, 2, 3);
+        public static readonly ResourceBag Charter = ResourceBag.Of(0, 0, 1, 1, 1);
     }
 }

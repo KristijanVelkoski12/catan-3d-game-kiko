@@ -11,6 +11,8 @@ namespace Hexhaven
 
         bool tradeOpen;
         int tradeGive = -1, tradeGet = -1;
+        string seedNote = "";       // short-lived feedback after copying or pasting a seed
+        float seedNoteUntil;
 
         GUIStyle panel, title, label, small, bigNumber, button, centered;
         Texture2D panelTex, whiteTex;
@@ -94,7 +96,7 @@ namespace Hexhaven
 
         void DrawMenu(float W, float H)
         {
-            var r = Panel(new Rect(W / 2 - 270, H / 2 - 250, 540, 500));
+            var r = Panel(new Rect(W / 2 - 270, H / 2 - 262, 540, 524));
             GUILayout.BeginArea(new Rect(r.x + 24, r.y + 18, r.width - 48, r.height - 36));
             GUILayout.Label("HEXHAVEN", new GUIStyle(title) { fontSize = 40, alignment = TextAnchor.MiddleCenter });
             GUILayout.Label("Settle the isles. Trade, build, and be first to " + Game.PointsToWin + " points.", centered);
@@ -122,10 +124,13 @@ namespace Hexhaven
             GUILayout.Space(10);
             GUILayout.BeginHorizontal();
             GUILayout.Label("Island seed", label, GUILayout.Width(110));
-            string newSeed = GUILayout.TextField(seedText, 9, GUILayout.Width(120));
+            string newSeed = GUILayout.TextField(seedText, MapSeed.MaxLength, GUILayout.Width(120));
             if (newSeed != seedText) { seedText = newSeed; PreviewSeed(); }
-            if (GUILayout.Button("Shuffle", button, GUILayout.Width(90))) { seedText = Random.Range(1, 100000).ToString(); PreviewSeed(); }
+            if (GUILayout.Button("Shuffle", button, GUILayout.Width(76))) { seedText = Random.Range(1, 100000).ToString(); PreviewSeed(); }
+            if (GUILayout.Button("Copy", button, GUILayout.Width(60))) CopySeed();
+            if (GUILayout.Button("Paste", button, GUILayout.Width(60))) PasteSeed();
             GUILayout.EndHorizontal();
+            GUILayout.Label(SeedNote() ?? "Share a seed to play the same island. Numbers and words both work.", small);
 
             GUILayout.FlexibleSpace();
             GUILayout.Label("Right-drag to orbit · scroll to zoom · WASD to pan · Q/E rotate · Space rolls · Esc cancels", new GUIStyle(small) { alignment = TextAnchor.MiddleCenter, wordWrap = true });
@@ -136,29 +141,66 @@ namespace Hexhaven
 
         void PreviewSeed()
         {
-            int parsed;
-            seed = int.TryParse(seedText, out parsed) ? parsed : seedText.GetHashCode();
+            ApplySeedText();
             CreateGame(true);
         }
+
+        /// <summary>Keeps the current seed while the text box is blank.</summary>
+        void ApplySeedText()
+        {
+            int parsed;
+            if (MapSeed.TryParse(seedText, out parsed)) seed = parsed;
+        }
+
+        /// <summary>Always copies the number of the island on screen, even if it was entered as a word.</summary>
+        void CopySeed()
+        {
+            GUIUtility.systemCopyBuffer = seed.ToString();
+            ShowSeedNote("Copied seed " + seed);
+        }
+
+        void PasteSeed()
+        {
+            string text = (GUIUtility.systemCopyBuffer ?? "").Trim();
+            int parsed;
+            if (!MapSeed.TryParse(text, out parsed)) { ShowSeedNote("The clipboard doesn't contain a seed"); return; }
+            GUIUtility.keyboardControl = 0;   // a focused text box would keep showing the old seed
+            seedText = text;
+            PreviewSeed();
+            ShowSeedNote("Loaded seed " + text);
+        }
+
+        void ShowSeedNote(string text)
+        {
+            seedNote = text;
+            seedNoteUntil = Time.unscaledTime + 2.5f;
+        }
+
+        string SeedNote() { return Time.unscaledTime < seedNoteUntil ? seedNote : null; }
 
         // ------------------------------------------------------------------ scoreboard
 
         void DrawScoreboard()
         {
             int n = game.Players.Count;
-            var r = Panel(new Rect(12, 12, 320, 46 + n * 46));
+            var r = Panel(new Rect(12, 12, 350, 46 + n * 60));
             GUI.Label(new Rect(r.x + 12, r.y + 8, 300, 26), "Round " + game.TurnNumber + (game.InSetup ? " · Setup" : ""), title);
             for (int i = 0; i < n; i++)
             {
                 var p = game.Players[i];
-                float y = r.y + 42 + i * 46;
-                if (i == game.Current) Swatch(new Rect(r.x + 4, y - 2, r.width - 8, 42), new Color(1, 1, 1, 0.08f));
+                float y = r.y + 42 + i * 60;
+                if (i == game.Current) Swatch(new Rect(r.x + 4, y - 2, r.width - 8, 58), new Color(1, 1, 1, 0.08f));
                 Swatch(new Rect(r.x + 12, y + 6, 26, 26), Palette.PlayerColors[i]);
                 string tag = p.IsBot ? " <color=#9aa3ad>(cpu)</color>" : "";
-                string badge = game.LongestPathHolder == i ? "  <color=#ffd34d>★ Longest Path</color>" : "";
+                string badge = (game.LongestPathHolder == i ? "★ Longest Path  " : "") + (game.StrongestGuardHolder == i ? "★ Strongest Guard" : "");
+                // Monuments are secret: only the viewer's own count until the game ends
+                bool reveal = i == viewer || game.Phase == Phase.GameOver;
+                int monuments = game.CharterCount(i, CharterType.Monument);
                 GUI.Label(new Rect(r.x + 46, y, 200, 22), "<b>" + p.Name + "</b>" + tag, label);
-                GUI.Label(new Rect(r.x + 46, y + 19, 230, 20), p.Hand.Total + " cards · path " + p.LongestPath + badge, small);
-                GUI.Label(new Rect(r.x + 250, y + 2, 60, 34), game.VictoryPoints(i).ToString(), bigNumber);
+                GUI.Label(new Rect(r.x + 46, y + 19, 262, 20), p.Hand.Total + " cards · " + p.Charters.Count + " charters · path " + p.LongestPath + " · wardens " + p.WardensPlayed, small);
+                GUI.Label(new Rect(r.x + 46, y + 36, 230, 20), "<color=#ffd34d>" + badge + "</color>", small);
+                GUI.Label(new Rect(r.x + 288, y + 2, 60, 34), (reveal ? game.VictoryPoints(i) : game.PublicVictoryPoints(i)).ToString(), bigNumber);
+                if (reveal && monuments > 0) GUI.Label(new Rect(r.x + 268, y + 36, 80, 20), "<color=#9aa3ad>" + monuments + (game.Phase == Phase.GameOver ? " monument" : " secret") + "</color>", new GUIStyle(small) { alignment = TextAnchor.UpperCenter });
             }
         }
 
@@ -166,7 +208,7 @@ namespace Hexhaven
 
         void DrawTurnPanel(float W)
         {
-            var r = Panel(new Rect(W - 252, 12, 240, 168));
+            var r = Panel(new Rect(W - 252, 12, 240, 198));
             var cp = game.CurrentPlayer;
             GUI.Label(new Rect(r.x + 12, r.y + 8, 220, 24), "<color=" + Hex(Palette.PlayerColors[cp.Id]) + ">■</color> " + cp.Name + "'s turn", label);
             string phase;
@@ -175,6 +217,7 @@ namespace Hexhaven
                 case Phase.Setup: phase = game.SetupNeedsPath ? "Place a path" : "Place an outpost"; break;
                 case Phase.Roll: phase = "Roll the dice"; break;
                 case Phase.MoveStorm: phase = "Move the storm"; break;
+                case Phase.RoadCrew: phase = "Place free paths (" + game.RoadCrewRemaining + " left)"; break;
                 case Phase.Main: phase = "Build & trade"; break;
                 default: phase = "Game over"; break;
             }
@@ -189,6 +232,8 @@ namespace Hexhaven
             GUI.Label(new Rect(r.x + 12, r.y + 112, 120, 20), "CPU speed", small);
             BotDelay = GUI.HorizontalSlider(new Rect(r.x + 90, r.y + 117, 136, 16), BotDelay, 1.5f, 0.05f);
             if (GUI.Button(new Rect(r.x + 12, r.y + 136, 216, 24), "New game / menu", button)) OpenMenu();
+            GUI.Label(new Rect(r.x + 12, r.y + 168, 160, 20), SeedNote() ?? "Island seed " + seed, small);
+            if (GUI.Button(new Rect(r.x + 172, r.y + 166, 56, 24), "Copy", button)) CopySeed();
         }
 
         void DrawDie(Rect r, int value)
@@ -209,7 +254,7 @@ namespace Hexhaven
 
         void DrawLog(float W, float H)
         {
-            var r = Panel(new Rect(W - 372, 192, 360, 232));
+            var r = Panel(new Rect(W - 372, 222, 360, 232));
             GUI.Label(new Rect(r.x + 12, r.y + 6, 200, 22), "Chronicle", label);
             int lines = 10;
             int start = Mathf.Max(0, game.Log.Count - lines);
@@ -223,7 +268,7 @@ namespace Hexhaven
         {
             var me = game.Players[viewer];
             bool myTurn = game.Current == viewer && !game.CurrentPlayer.IsBot;
-            float bw = 860;
+            float bw = 960;
             var r = Panel(new Rect(W / 2 - bw / 2, H - 162, bw, 150));
 
             // hand
@@ -243,25 +288,37 @@ namespace Hexhaven
             GUI.enabled = myTurn;
             if (game.Phase == Phase.Roll)
             {
-                if (GUI.Button(new Rect(ax, r.y + 14, 436, 122), "<size=26><b>Roll dice</b></size>\n<size=13>(Space)</size>", button)) game.RollDice();
+                if (GUI.Button(new Rect(ax, r.y + 14, 354, 122), "<size=26><b>Roll dice</b></size>\n<size=13>(Space)</size>", button)) Roll();
+                ChartersButton(new Rect(ax + 362, r.y + 14, 174, 122));
             }
             else
             {
                 bool main = myTurn && game.Phase == Phase.Main;
-                ActionButton(new Rect(ax, r.y + 14, 140, 58), "Path", "1 Timber, 1 Clay", BuildMode.Path, main && game.LegalPaths(viewer).Count > 0);
-                ActionButton(new Rect(ax + 148, r.y + 14, 140, 58), "Outpost", "Timber, Clay, Fiber, Grain", BuildMode.Outpost, main && game.LegalOutposts(viewer).Count > 0);
-                ActionButton(new Rect(ax + 296, r.y + 14, 140, 58), "Keep", "2 Grain, 3 Iron", BuildMode.Keep, main && game.LegalUpgrades(viewer).Count > 0);
+                ActionButton(new Rect(ax, r.y + 14, 128, 58), "Path", "1 Timber, 1 Clay", BuildMode.Path, main && game.LegalPaths(viewer).Count > 0);
+                ActionButton(new Rect(ax + 136, r.y + 14, 128, 58), "Outpost", "Timber, Clay, Fiber, Grain", BuildMode.Outpost, main && game.LegalOutposts(viewer).Count > 0);
+                ActionButton(new Rect(ax + 272, r.y + 14, 128, 58), "Keep", "2 Grain, 3 Iron", BuildMode.Keep, main && game.LegalUpgrades(viewer).Count > 0);
+                GUI.enabled = main && game.CanBuyCharter(viewer);
+                if (GUI.Button(new Rect(ax + 408, r.y + 14, 128, 58), "<b>Buy Charter</b> (" + game.DeckCount + ")\n<size=11>Fiber, Grain, Iron</size>", button))
+                {
+                    mode = BuildMode.None;
+                    ClosePanels();
+                    if (game.BuyCharter()) charterOpen = true;   // show the buyer what they drew
+                }
 
                 GUI.enabled = main;
-                if (GUI.Toggle(new Rect(ax, r.y + 78, 214, 58), tradeOpen, "<b>Trade with harbor</b>", button) != tradeOpen)
+                if (GUI.Toggle(new Rect(ax, r.y + 78, 173, 58), tradeOpen, "<b>Trade with harbor</b>", button) != tradeOpen)
                 {
-                    tradeOpen = !tradeOpen;
+                    bool open = !tradeOpen;
+                    ClosePanels();
+                    tradeOpen = open;
                     mode = BuildMode.None;
                 }
-                if (GUI.Button(new Rect(ax + 222, r.y + 78, 214, 58), "<b>End turn</b>", button))
+                ChartersButton(new Rect(ax + 181, r.y + 78, 174, 58));
+                GUI.enabled = main;
+                if (GUI.Button(new Rect(ax + 363, r.y + 78, 173, 58), "<b>End turn</b>", button))
                 {
                     mode = BuildMode.None;
-                    tradeOpen = false;
+                    ClosePanels();
                     game.EndTurn();
                 }
                 GUI.enabled = true;
@@ -279,6 +336,7 @@ namespace Hexhaven
 
             if (tradeOpen && myTurn && game.Phase == Phase.Main) DrawTrade(new Rect(W / 2 - 300, r.y - 40 - 176, 600, 168));
             else tradeOpen = false;
+            if (charterOpen && game.Phase != Phase.GameOver) DrawCharters(new Rect(W / 2 - 400, r.y - 40 - 208, 800, 200), myTurn);
         }
 
         void ActionButton(Rect rect, string name, string cost, BuildMode m, bool enabled)
@@ -294,12 +352,14 @@ namespace Hexhaven
         {
             if (game.Phase == Phase.GameOver) return null;
             if (!myTurn) return game.CurrentPlayer.Name + " is thinking…";
+            if (game.Phase == Phase.Roll) return game.HasPlayableCharter(viewer) ? "Roll the dice (or play a Charter first)" : null;
+            if (game.Phase == Phase.RoadCrew) return "Road Crew: click a glowing edge to place a free path (" + game.RoadCrewRemaining + " left)";
             switch (mode)
             {
                 case BuildMode.Outpost: return game.InSetup ? "Click a glowing corner to found an outpost" : "Click a glowing corner to build an outpost (Esc to cancel)";
                 case BuildMode.Path: return game.InSetup ? "Click a glowing edge to lay a path" : "Click a glowing edge to build a path (Esc to cancel)";
                 case BuildMode.Keep: return "Click one of your outposts to raise a keep (Esc to cancel)";
-                case BuildMode.Storm: return "A 7! Click a tile to move the storm and plunder a neighbour";
+                case BuildMode.Storm: return (game.StormFromWarden ? "Warden: click" : "A 7! Click") + " a tile to move the storm and plunder a neighbour";
             }
             return null;
         }
@@ -355,6 +415,8 @@ namespace Hexhaven
             var wp = game.Players[game.Winner];
             GUI.Label(new Rect(r.x, r.y + 24, r.width, 50), "<color=" + Hex(Palette.PlayerColors[wp.Id]) + ">" + wp.Name + "</color> wins!", new GUIStyle(title) { fontSize = 34, alignment = TextAnchor.MiddleCenter, richText = true });
             GUI.Label(new Rect(r.x, r.y + 78, r.width, 30), game.VictoryPoints(wp.Id) + " points in " + game.TurnNumber + " rounds", centered);
+            int monuments = game.CharterCount(wp.Id, CharterType.Monument);
+            if (monuments > 0) GUI.Label(new Rect(r.x, r.y + 98, r.width, 24), "including " + monuments + (monuments == 1 ? " secret Monument" : " secret Monuments"), centered);
             if (GUI.Button(new Rect(r.x + 40, r.y + 126, 170, 44), "<b>Play again</b>", button)) { seedText = Random.Range(1, 100000).ToString(); StartGame(); }
             if (GUI.Button(new Rect(r.x + 230, r.y + 126, 170, 44), "Menu", button)) OpenMenu();
         }

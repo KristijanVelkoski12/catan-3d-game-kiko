@@ -18,7 +18,12 @@ namespace Hexhaven.Core
                     if (g.SetupNeedsPath) return g.PlacePath(ChooseSetupPath(g, p));
                     return g.PlaceOutpost(ChooseSetupOutpost(g, p));
                 case Phase.Roll:
+                    // free one of our own tiles before the harvest
+                    if (StormBlocksUs(g, p) && g.PlayWarden()) return true;
                     return g.RollDice();
+                case Phase.RoadCrew:
+                    double ignored;
+                    return g.PlacePath(BestPath(g, g.LegalPaths(p), p, out ignored));
                 case Phase.MoveStorm:
                     return g.MoveStorm(ChooseStormTile(g, p), -1);
                 case Phase.Main:
@@ -107,7 +112,7 @@ namespace Hexhaven.Core
             foreach (var pl in g.Players)
             {
                 if (pl.Id == p) continue;
-                int vp = g.VictoryPoints(pl.Id);
+                int vp = g.PublicVictoryPoints(pl.Id);
                 if (vp > leaderVp) { leaderVp = vp; leader = pl.Id; }
             }
             foreach (var t in g.Board.Tiles)
@@ -142,20 +147,117 @@ namespace Hexhaven.Core
             if (outposts.Count > 0) return g.PlaceOutpost(BestBy(g, outposts, p));
 
             bool hasSites = g.LegalOutposts(p, true).Count > 0;
+            if (PlayCharter(g, p, hasSites)) return true;
+
             var paths = g.LegalPaths(p);
             if (paths.Count > 0 && pl.OutpostsLeft > 0 && (!hasSites || pl.Hand.Total >= 7 || g.LongestPathHolder != p && pl.LongestPath >= 4))
             {
-                int bestPath = -1; double bestScore = double.MinValue;
-                foreach (int e in paths)
-                {
-                    var ed = g.Board.Edges[e];
-                    double s = Math.Max(FrontierValue(g, ed.A, p), FrontierValue(g, ed.B, p)) + g.Rng.NextDouble() * 0.1;
-                    if (s > bestScore) { bestScore = s; bestPath = e; }
-                }
+                double bestScore;
+                int bestPath = BestPath(g, paths, p, out bestScore);
                 if (bestScore > 0 || pl.Hand.Total >= 7) return g.PlacePath(bestPath);
             }
 
-            return TradeTowardGoal(g, p, hasSites);
+            if (TradeTowardGoal(g, p, hasSites)) return true;
+            return WantsCharter(g, p, hasSites) && g.BuyCharter();
+        }
+
+        static int BestPath(Game g, List<int> paths, int p, out double bestScore)
+        {
+            int best = -1;
+            bestScore = double.MinValue;
+            foreach (int e in paths)
+            {
+                var ed = g.Board.Edges[e];
+                double s = Math.Max(FrontierValue(g, ed.A, p), FrontierValue(g, ed.B, p)) + g.Rng.NextDouble() * 0.1;
+                if (s > bestScore) { bestScore = s; best = e; }
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ charters
+
+        static bool StormBlocksUs(Game g, int p)
+        {
+            foreach (int v in g.Board.Tiles[g.StormTile].Corners)
+                if (g.Board.Vertices[v].Owner == p) return g.Board.Tiles[g.StormTile].Resource >= 0;
+            return false;
+        }
+
+        static bool PlayCharter(Game g, int p, bool hasSites)
+        {
+            var pl = g.Players[p];
+
+            if (g.CanPlayCharter(p, CharterType.RoadCrew)
+                && (!hasSites || g.LongestPathHolder != p && pl.LongestPath >= 3))
+                return g.PlayRoadCrew();
+
+            if (g.CanPlayCharter(p, CharterType.Bounty))
+            {
+                foreach (var goal in Goals(g, p, hasSites))
+                {
+                    // the path goal is too cheap to spend a Bounty on
+                    if (goal == Costs.Path) continue;
+                    var get = new ResourceBag();
+                    for (int r = 0; r < Res.Count; r++) get[r] = Math.Max(0, goal[r] - pl.Hand[r]);
+                    if (get.Total == 0 || get.Total > Game.BountySize) continue;
+                    while (get.Total < Game.BountySize) get[(int)Resource.Iron]++;
+                    return g.PlayBounty(get);
+                }
+            }
+
+            if (g.CanPlayCharter(p, CharterType.Decree))
+            {
+                int best = -1; double bestScore = 0;
+                for (int r = 0; r < Res.Count; r++)
+                {
+                    double expected = ExpectedHoldings(g, p, r);
+                    if (expected >= 2.5 && expected > bestScore) { bestScore = expected; best = r; }
+                }
+                if (best >= 0) return g.PlayDecree(best);
+            }
+
+            return g.CanPlayCharter(p, CharterType.Warden) && g.PlayWarden();
+        }
+
+        /// <summary>
+        /// Estimates how many cards of a resource the opponents hold, using public information only:
+        /// their hand sizes, spread according to what their buildings produce.
+        /// </summary>
+        static double ExpectedHoldings(Game g, int p, int resource)
+        {
+            double sum = 0;
+            foreach (var pl in g.Players)
+            {
+                if (pl.Id == p) continue;
+                double all = 0, match = 0;
+                foreach (var vx in g.Board.Vertices)
+                {
+                    if (vx.Owner != pl.Id) continue;
+                    foreach (int t in vx.Tiles)
+                    {
+                        var tile = g.Board.Tiles[t];
+                        if (tile.Resource < 0) continue;
+                        double w = Res.Pips(tile.Number) * (vx.Building == Building.Keep ? 2 : 1);
+                        all += w;
+                        if (tile.Resource == resource) match += w;
+                    }
+                }
+                if (all > 0) sum += pl.Hand.Total * match / all;
+            }
+            return sum;
+        }
+
+        /// <summary>Buys with spare cards, but saves up when a Keep or Outpost is within reach.</summary>
+        static bool WantsCharter(Game g, int p, bool hasSites)
+        {
+            if (!g.CanBuyCharter(p)) return false;
+            var pl = g.Players[p];
+            if (pl.Hand.Total >= Game.HandLimit) return true;
+            int fiber = pl.Hand[(int)Resource.Fiber], grain = pl.Hand[(int)Resource.Grain], iron = pl.Hand[(int)Resource.Iron];
+            bool canKeep = g.LegalUpgrades(p, true).Count > 0;
+            if (canKeep && grain >= 2 && iron >= 2) return false;
+            bool canOutpost = hasSites && pl.OutpostsLeft > 0;
+            return !canOutpost || fiber >= 2 && grain >= 2;
         }
 
         static int BestBy(Game g, List<int> vertices, int p)
@@ -169,10 +271,10 @@ namespace Hexhaven.Core
             return best;
         }
 
-        static bool TradeTowardGoal(Game g, int p, bool hasSites)
+        /// <summary>What the bot is saving for, most wanted first.</summary>
+        static List<ResourceBag> Goals(Game g, int p, bool hasSites)
         {
             var pl = g.Players[p];
-            if (g.TradesThisTurn >= 3) return false;
             var goals = new List<ResourceBag>();
             bool canKeep = pl.KeepsLeft > 0 && g.LegalUpgrades(p, true).Count > 0;
             bool canOutpost = pl.OutpostsLeft > 0 && hasSites;
@@ -181,8 +283,15 @@ namespace Hexhaven.Core
             if (canOutpost) goals.Add(Costs.Outpost);
             if (canKeep) goals.Add(Costs.Keep);
             if (canPath) goals.Add(Costs.Path);
+            return goals;
+        }
 
-            foreach (var goal in goals)
+        static bool TradeTowardGoal(Game g, int p, bool hasSites)
+        {
+            var pl = g.Players[p];
+            if (g.TradesThisTurn >= 3) return false;
+
+            foreach (var goal in Goals(g, p, hasSites))
             {
                 int missing = 0, need = -1;
                 for (int r = 0; r < Res.Count; r++)

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Hexhaven.Core
 {
-    public enum Phase { Setup, Roll, Main, MoveStorm, GameOver }
+    public enum Phase { Setup, Roll, Main, MoveStorm, RoadCrew, GameOver }
 
     public class Player
     {
@@ -13,12 +13,15 @@ namespace Hexhaven.Core
         public readonly ResourceBag Hand = new ResourceBag();
         public int PathsLeft = 15, OutpostsLeft = 5, KeepsLeft = 4;
         public int LongestPath;
+        /// <summary>Unplayed Charters in purchase order. Hidden from opponents; Monuments stay here all game.</summary>
+        public readonly List<CharterCard> Charters = new List<CharterCard>();
+        public int WardensPlayed;
     }
 
     /// <summary>
     /// Complete rules engine. Pure C# with no Unity dependency so it can be unit-tested and simulated headless.
     /// </summary>
-    public class Game
+    public partial class Game
     {
         public const int PointsToWin = 10;
         public const int LongestPathMin = 5;
@@ -53,6 +56,7 @@ namespace Hexhaven.Core
             Rng = new Random(seed);
             Board = Board.Generate(Rng);
             StormTile = Board.RuinsTile();
+            BuildDeck();
             for (int i = 0; i < names.Count; i++)
                 Players.Add(new Player { Id = i, Name = names[i], IsBot = bots[i] });
             int n = Players.Count;
@@ -76,7 +80,8 @@ namespace Hexhaven.Core
 
         // ------------------------------------------------------------------ scoring
 
-        public int VictoryPoints(int p)
+        /// <summary>Points every player can see: buildings and awards, but not Monuments.</summary>
+        public int PublicVictoryPoints(int p)
         {
             int vp = 0;
             foreach (var v in Board.Vertices)
@@ -85,8 +90,12 @@ namespace Hexhaven.Core
                 vp += v.Building == Building.Keep ? 2 : 1;
             }
             if (LongestPathHolder == p) vp += 2;
+            if (StrongestGuardHolder == p) vp += 2;
             return vp;
         }
+
+        /// <summary>True total including hidden Monuments. Only show this to the owner, or once the game is over.</summary>
+        public int VictoryPoints(int p) { return PublicVictoryPoints(p) + CharterCount(p, CharterType.Monument); }
 
         void CheckWin()
         {
@@ -95,6 +104,12 @@ namespace Hexhaven.Core
             {
                 Winner = Current;
                 Phase = Phase.GameOver;
+                RoadCrewRemaining = 0;
+                foreach (var pl in Players)
+                {
+                    int monuments = CharterCount(pl.Id, CharterType.Monument);
+                    if (monuments > 0) Say(pl.Name + " reveals " + monuments + (monuments == 1 ? " Monument." : " Monuments."));
+                }
                 Say(CurrentPlayer.Name + " wins with " + VictoryPoints(Current) + " points!");
             }
         }
@@ -167,8 +182,15 @@ namespace Hexhaven.Core
             if (ed.Owner >= 0) return false;
             var pl = Players[p];
             if (InSetup) return SetupNeedsPath && (ed.A == SetupLastVertex || ed.B == SetupLastVertex);
-            if (Phase != Phase.Main || pl.PathsLeft <= 0) return false;
-            if (!ignoreCost && !pl.Hand.Contains(Costs.Path)) return false;
+            bool free = Phase == Phase.RoadCrew;
+            if (!free && Phase != Phase.Main || pl.PathsLeft <= 0) return false;
+            if (!free && !ignoreCost && !pl.Hand.Contains(Costs.Path)) return false;
+            return ConnectsToNetwork(p, e);
+        }
+
+        bool ConnectsToNetwork(int p, int e)
+        {
+            var ed = Board.Edges[e];
             return ConnectsAt(p, ed.A, e) || ConnectsAt(p, ed.B, e);
         }
 
@@ -204,6 +226,7 @@ namespace Hexhaven.Core
                     Say(CurrentPlayer.Name + ": place your " + (SetupSecondRound ? "second" : "first") + " outpost.");
                 }
             }
+            else if (Phase == Phase.RoadCrew) Say(pl.Name + "'s Road Crew lays a free path.");
             else
             {
                 pl.Hand.Subtract(Costs.Path);
@@ -212,6 +235,7 @@ namespace Hexhaven.Core
             UpdateLongestPath();
             Version++;
             CheckWin();
+            if (Phase == Phase.RoadCrew) AdvanceRoadCrew();
             return true;
         }
 
@@ -260,7 +284,7 @@ namespace Hexhaven.Core
                     for (int i = 0; i < total / 2; i++) lost[pl.Hand.TakeRandom(Rng)]++;
                     Say(pl.Name + " loses " + lost + " to the storm.");
                 }
-                Phase = Phase.MoveStorm;
+                BeginStormMove(Phase.Main, false);
                 Say(CurrentPlayer.Name + ": move the storm.");
             }
             else
@@ -321,7 +345,8 @@ namespace Hexhaven.Core
                 Say(CurrentPlayer.Name + " moves the storm and plunders 1 card from " + Players[victim].Name + ".");
             }
             else Say(CurrentPlayer.Name + " moves the storm.");
-            Phase = Phase.Main;
+            Phase = stormReturnPhase;
+            StormFromWarden = false;
             Version++;
             return true;
         }
@@ -366,8 +391,11 @@ namespace Hexhaven.Core
             Current = (Current + 1) % Players.Count;
             if (Current == 0) TurnNumber++;
             TradesThisTurn = 0;
+            turnSerial++;
+            CharterPlayedThisTurn = false;
             Phase = Phase.Roll;
-            Say(CurrentPlayer.Name + ", roll the dice.");
+            CheckWin();   // an award may have reached this player during someone else's turn
+            if (Phase == Phase.Roll) Say(CurrentPlayer.Name + ", roll the dice.");
             Version++;
             return true;
         }

@@ -2,7 +2,7 @@
 
 **Audience:** an AI coding agent (and the human operating it) starting on a machine that has only this repository. Follow the steps in order. Each step says what to run, what you should see, and what to do if you don't.
 
-**What exists today:** a complete specification (`docs/00`–`13`), verified starting code (`scaffold/`), a headless simulation harness and a compile checker (`tools/`). **What does not exist yet:** the game. No rules engine, AI, 3D, UI or audio has been implemented. This file is the plan for building all of it.
+**What exists today:** a complete specification (`docs/00`–`13`), verified starting code (`scaffold/`), a headless simulation harness and a compile checker (`tools/`). **What does not exist yet:** the full game. (The separate `prototype/` is playable and has Charters, but it is reference only.) No rules engine, AI, 3D, UI or audio has been implemented for `game/`. This file is the plan for building all of it.
 
 **Companion files:** `CLAUDE.md` holds the standing rules for every session. `docs/10-BUILD-ORDER.md` holds the milestone gates and the Definition of Done. This file is the detailed runbook that ties them together; where it disagrees with `docs/01-RULES.md` or `docs/10-BUILD-ORDER.md`, those win.
 

@@ -14,6 +14,8 @@ Genre mapping, for readers who know the classic hex-trading board game (do **not
 | Decree | Take-all-of-one-resource progress card | 2 | Every opponent gives you all of one named resource |
 | Strongest Guard | Largest-army award | 1 | +2 VP, first to 3 Wardens played, taken only by exceeding |
 
+**Implementation status:** this guide targets the full game in `game/`, which is not built yet, so none of the checklist in §8 is done. The playable prototype has its own smaller implementation of the same rules (`prototype/Assets/Hexhaven/Scripts/Core/Game.Charters.cs`). It uses a different engine API, so treat it as a working reference, not code to copy. `prototype/PLAN-v0.md` lists where it differs.
+
 ---
 
 ## 1. Rules summary (normative ids)

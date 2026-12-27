@@ -116,7 +116,7 @@ namespace Hexhaven
             view.Build(game, seed);
             running = !preview;
             mode = BuildMode.None;
-            tradeOpen = false;
+            ClosePanels();
             botTimer = 0;
             shownVersion = -1;
             viewer = 0;
@@ -125,8 +125,7 @@ namespace Hexhaven
 
         public void StartGame()
         {
-            int parsed;
-            seed = int.TryParse(seedText, out parsed) ? parsed : seedText.GetHashCode();
+            ApplySeedText();
             CreateGame(false);
         }
 
@@ -156,6 +155,7 @@ namespace Hexhaven
             {
                 mode = BuildMode.None;
                 tradeOpen = false;
+                CancelCharterPick();
                 SetCandidates(BuildMode.None);
                 botTimer += Time.deltaTime;
                 float delay = game.InSetup ? BotDelay * 0.75f : BotDelay;
@@ -167,6 +167,7 @@ namespace Hexhaven
             }
             else
             {
+                if (viewer != game.Current) ClosePanels();   // never show one player's Charters to the next
                 viewer = game.Current;
                 HumanInput();
             }
@@ -181,10 +182,12 @@ namespace Hexhaven
                 case Phase.MoveStorm: mode = BuildMode.Storm; break;
                 case Phase.Roll:
                     mode = BuildMode.None;
-                    if (InputShim.RollKey) game.RollDice();
+                    if (InputShim.Cancel) ClosePanels();
+                    if (InputShim.RollKey) Roll();
                     break;
+                case Phase.RoadCrew: mode = BuildMode.Path; break;   // forced: the card is already played
                 case Phase.Main:
-                    if (InputShim.Cancel) { mode = BuildMode.None; tradeOpen = false; }
+                    if (InputShim.Cancel) { mode = BuildMode.None; ClosePanels(); }
                     if (mode == BuildMode.Storm) mode = BuildMode.None;
                     break;
             }
@@ -240,7 +243,13 @@ namespace Hexhaven
         void SelectMode(BuildMode m)
         {
             mode = mode == m ? BuildMode.None : m;
-            tradeOpen = false;
+            ClosePanels();
+        }
+
+        void Roll()
+        {
+            ClosePanels();
+            game.RollDice();
         }
     }
 

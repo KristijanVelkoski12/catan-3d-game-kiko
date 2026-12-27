@@ -13,7 +13,8 @@ Hexhaven is an original 3D hex-island trading and building strategy game for 3â€
 | `scaffold/` | Verified starting code: complete data model, board generator, RNG, codecs, hashing, input shim, mesh factory, project setup, asmdefs, plus engine and AI signatures to implement |
 | `tools/sim/` | Headless simulation harness, the executable spec, run with `tools/sim/run-sim.sh` |
 | `tools/compile-check.sh` | Type-checks all Unity code without Unity (Mono plus reference DLLs fetched from NuGet) |
-| `prototype/` | The earlier throwaway prototype, for reference only |
+| `tools/prototype-sim/` | Headless rule checks and all-bot games for the prototype |
+| `prototype/` | The earlier playable prototype, including Charters. For reference only when building the full game; its rules are in `prototype/PLAN-v0.md` |
 
 ## Hand it to an agent
 

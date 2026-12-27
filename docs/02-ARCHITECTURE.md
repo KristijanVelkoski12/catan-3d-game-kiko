@@ -14,8 +14,9 @@ Hexhaven/                         ← repository root (this spec package)
     stubs/InputSystemStub.cs      ← minimal Input System API surface for compile-check
     stubs/UrpStub.cs              ← minimal URP Volume API surface for compile-check
     stubs/TestRunnerStub.cs       ← minimal Unity Test Framework surface for compile-check
+    prototype-sim/                ← headless rule checks and all-bot games for prototype/
   scaffold/Assets/Hexhaven/       ← starting code: copy into game/Assets/Hexhaven in M0 (see §3.2)
-  prototype/                      ← throwaway v0 prototype; reference only, never copied verbatim into game/
+  prototype/                      ← playable v0 prototype (with Charters); reference only, never copied verbatim into game/
   game/                           ← THE UNITY PROJECT (created in milestone M0)
 ```
 
